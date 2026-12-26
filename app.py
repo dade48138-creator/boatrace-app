@@ -113,11 +113,15 @@ def fetch_hamanako_original(date_str, rno):
                 m = re.search(r"\d+\.\d+", t)
                 if m:
                     floats.append(float(m.group()))
-            # 浜名湖の並び: [一周, まわり足, 直線]
-            if len(floats) >= 3:
-                orig["lap"][b] = floats[0]
-                orig["turn"][b] = floats[1]
-                orig["straight"][b] = floats[2]
+            laps = [v for v in floats if 30.0 <= v <= 45.0]
+            turns = [v for v in floats if 4.5 <= v <= 6.5]
+            straights = [v for v in floats if 6.5 < v <= 8.5]
+            if laps:
+                orig["lap"][b] = laps[0]
+            if turns:
+                orig["turn"][b] = turns[0]
+            if straights:
+                orig["straight"][b] = straights[-1]
     return orig
 
 def fetch_3t_odds(jcd, rno, hd):
@@ -416,3 +420,4 @@ if st.button("図を表示する", type="primary", use_container_width=True):
                         height=500, margin=dict(l=20, r=20, t=40, b=20)
                     )
                     st.plotly_chart(fig_f, use_container_width=True)
+
