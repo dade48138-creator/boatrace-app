@@ -101,19 +101,23 @@ def fetch_beforeinfo(jcd, rno, hd):
 def fetch_hamanako_original(date_str, rno):
     res = safe_get(f"https://www.boatrace-hamanako.jp/modules/yosou/group-cyokuzen.php?day={date_str}&race={rno:02d}")
     orig = {"lap": {}, "turn": {}, "straight": {}}
-    if res is None: return orig
+    if res is None:
+        return orig
     soup = BeautifulSoup(res.text, "html.parser")
     for tr in soup.select("table tr"):
         tds = [td.get_text(strip=True) for td in tr.find_all(["td", "th"])]
-        if len(tds) >= 4 and tds[0] in ["1","2","3","4","5","6"]:
+        if len(tds) >= 4 and tds[0] in ["1", "2", "3", "4", "5", "6"]:
             b = int(tds[0])
+            floats = []
             for t in tds[1:]:
                 m = re.search(r"\d+\.\d+", t)
                 if m:
-                    v = float(m.group())
-                    if v >= 20.0: orig["lap"][b] = v
-                    elif 4.0 <= v < 6.2 and b not in orig["turn"]: orig["turn"][b] = v
-                    elif 6.0 <= v < 10.0 and b not in orig["straight"]: orig["straight"][b] = v
+                    floats.append(float(m.group()))
+            # 浜名湖の並び: [一周, まわり足, 直線]
+            if len(floats) >= 3:
+                orig["lap"][b] = floats[0]
+                orig["turn"][b] = floats[1]
+                orig["straight"][b] = floats[2]
     return orig
 
 def fetch_3t_odds(jcd, rno, hd):
@@ -301,6 +305,9 @@ if st.button("図を表示する", type="primary", use_container_width=True):
             fig_map = build_course_map(place_name, rno, date_str, entry_order, ex_st, ex_f, ex_times, orig)
             st.pyplot(fig_map)
             plt.close(fig_map)
+
+            with st.expander("取得データ確認（オリジナル展示・展示・ST）"):
+                st.write({"進入": entry_order, "展示ST": ex_st, "展示": ex_times, "一周": orig["lap"], "回り足": orig["turn"], "直線": orig["straight"]})
 
             # ② 偏差値レーダーチャート
             st.subheader("② 6艇偏差値レーダー")
