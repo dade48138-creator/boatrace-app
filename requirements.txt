@@ -1,0 +1,8 @@
+streamlit
+requests
+beautifulsoup4
+pandas
+numpy
+matplotlib
+japanize-matplotlib
+plotly
