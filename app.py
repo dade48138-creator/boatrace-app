@@ -100,28 +100,55 @@ def fetch_beforeinfo(jcd, rno, hd):
 
 def fetch_hamanako_original(date_str, rno):
     res = safe_get(f"https://www.boatrace-hamanako.jp/modules/yosou/group-cyokuzen.php?day={date_str}&race={rno:02d}")
-    orig = {"lap": {}, "turn": {}, "straight": {}}
+    orig = {"lap": {}, "turn": {}, "straight": {}, "_debug_rows": []}
     if res is None:
         return orig
     soup = BeautifulSoup(res.text, "html.parser")
-    for tr in soup.select("table tr"):
-        tds = [td.get_text(strip=True) for td in tr.find_all(["td", "th"])]
-        if len(tds) >= 4 and tds[0] in ["1", "2", "3", "4", "5", "6"]:
-            b = int(tds[0])
-            floats = []
-            for t in tds[1:]:
-                m = re.search(r"\d+\.\d+", t)
-                if m:
-                    floats.append(float(m.group()))
-            laps = [v for v in floats if 30.0 <= v <= 45.0]
-            turns = [v for v in floats if 4.5 <= v <= 6.5]
-            straights = [v for v in floats if 6.5 < v <= 8.5]
-            if laps:
-                orig["lap"][b] = laps[0]
-            if turns:
-                orig["turn"][b] = turns[0]
-            if straights:
-                orig["straight"][b] = straights[-1]
+    
+    # 「一周」「まわり」「直線」を含むテーブルを優先して探す
+    for table in soup.select("table"):
+        t_text = table.get_text(" ", strip=True)
+        if ("一周" in t_text or "1周" in t_text) and ("まわり" in t_text or "回り" in t_text or "直線" in t_text):
+            for tr in table.select("tr"):
+                tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+                orig["_debug_rows"].append(tds)
+                if len(tds) >= 2:
+                    m_b = re.match(r"^\s*([1-6])\s*$", tds[0])
+                    if not m_b:
+                        continue
+                    b = int(m_b.group(1))
+                    floats = []
+                    for t in tds[1:]:
+                        m = re.search(r"\d+\.\d+", t)
+                        if m:
+                            floats.append(float(m.group()))
+                    if len(floats) >= 3:
+                        orig["lap"][b] = floats[0]
+                        orig["turn"][b] = floats[1]
+                        orig["straight"][b] = floats[2]
+            if orig["lap"]:
+                break
+
+    # もし上で見つからなければ、1周タイム（30〜45秒）が含まれる行だけ拾う
+    if not orig["lap"]:
+        for tr in soup.select("table tr"):
+            tds = [td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])]
+            if len(tds) >= 4:
+                m_b = re.match(r"^\s*([1-6])\s*$", tds[0])
+                if not m_b:
+                    continue
+                b = int(m_b.group(1))
+                floats = []
+                for t in tds[1:]:
+                    m = re.search(r"\d+\.\d+", t)
+                    if m:
+                        floats.append(float(m.group()))
+                if any(30.0 <= v <= 45.0 for v in floats) and len(floats) >= 3:
+                    orig["_debug_rows"].append(tds)
+                    orig["lap"][b] = floats[0]
+                    orig["turn"][b] = floats[1]
+                    orig["straight"][b] = floats[2]
+
     return orig
 
 def fetch_3t_odds(jcd, rno, hd):
@@ -302,7 +329,7 @@ if st.button("図を表示する", type="primary", use_container_width=True):
             st.error(f"{date_str} {place_name} {rno}R の出走表が取得できませんでした（非開催日・未発表の可能性があります）。")
         else:
             ex_times, ex_st, ex_f, entry_order = fetch_beforeinfo(jcd, rno, date_str)
-            orig = fetch_hamanako_original(date_str, rno) if jcd == "06" else {"lap": {}, "turn": {}, "straight": {}}
+            orig = fetch_hamanako_original(date_str, rno) if jcd == "06" else {"lap": {}, "turn": {}, "straight": {}, "_debug_rows": []}
 
             # ① コース上タイム配置図
             st.subheader("① コース上タイム配置図")
@@ -311,7 +338,16 @@ if st.button("図を表示する", type="primary", use_container_width=True):
             plt.close(fig_map)
 
             with st.expander("取得データ確認（オリジナル展示・展示・ST）"):
-                st.write({"進入": entry_order, "展示ST": ex_st, "展示": ex_times, "一周": orig["lap"], "回り足": orig["turn"], "直線": orig["straight"]})
+                st.write({
+                    "進入": entry_order,
+                    "展示ST": ex_st,
+                    "展示": ex_times,
+                    "一周": orig["lap"],
+                    "回り足": orig["turn"],
+                    "直線": orig["straight"],
+                })
+                if orig.get("_debug_rows"):
+                    st.write("浜名湖テーブル生データ(一部):", orig["_debug_rows"][:8])
 
             # ② 偏差値レーダーチャート
             st.subheader("② 6艇偏差値レーダー")
@@ -420,4 +456,3 @@ if st.button("図を表示する", type="primary", use_container_width=True):
                         height=500, margin=dict(l=20, r=20, t=40, b=20)
                     )
                     st.plotly_chart(fig_f, use_container_width=True)
-
